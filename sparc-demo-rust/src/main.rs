@@ -1,5 +1,6 @@
 #![no_std]
 #![no_main]
+#![feature(c_variadic_experimental_arch)]
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -21,7 +22,11 @@ pub struct TwoU8s {
 unsafe extern "C" {
     safe fn rust_dbg_extern_identity_TwoU8s(v: TwoU8s) -> TwoU8s;
     safe fn rust_dbg_extern_return_TwoU8s() -> TwoU8s;
+    safe fn rust_dbg_varg_test(count: core::ffi::c_uint, ...) -> core::ffi::c_uint;
+    safe fn rust_dbg_use_vargs(f: VargFn) -> core::ffi::c_uint;
 }
+
+type VargFn = unsafe extern "C" fn(count: core::ffi::c_uint, ...) -> core::ffi::c_uint;
 
 /// Represents the standard-output available in tsim.
 ///
@@ -79,7 +84,34 @@ fn rust_main() -> Result<(), core::fmt::Error> {
     let y = rust_dbg_extern_return_TwoU8s();
     assert_eq!(x, y);
 
+    let total = rust_dbg_varg_test(3, 100, 200, 300);
+    writeln!(console, "Sum of 100, 200 and 300 is {total}")?;
+    assert_eq!(total, 600);
+
+    let total = rust_dbg_use_vargs(rust_dbg_varg_test);
+    writeln!(console, "Sum of 1000, 2000 and 3000 is {total}")?;
+    assert_eq!(total, 6000);
+
+    let total = rust_dbg_use_vargs(vargs_sample);
+    writeln!(console, "Sum of 1000, 2000 and 3000 is {total}")?;
+    assert_eq!(total, 6000);
+
     panic!("I am a panic");
+}
+
+unsafe extern "C" fn vargs_sample(count: core::ffi::c_uint, args: ...) -> core::ffi::c_uint {
+    unsafe { vvargs_sample(count, args) }
+}
+
+unsafe extern "C" fn vvargs_sample(
+    count: core::ffi::c_uint,
+    mut args: core::ffi::VaList<'_>,
+) -> core::ffi::c_uint {
+    let mut sum = 0;
+    for _ in 0..count {
+        sum += unsafe { args.next_arg::<core::ffi::c_uint>() };
+    }
+    sum
 }
 
 /// Called when a panic occurs.
